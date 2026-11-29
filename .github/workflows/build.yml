@@ -1,0 +1,64 @@
+name: Build Flutter APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Скачать код из репозитория
+        uses: actions/checkout@v4
+
+      - name: Настройка Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Настройка Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Исправить код, настроить и собрать APK
+        run: |
+          # Находим папку с pubspec.yaml
+          PROJECT_DIR=$(dirname $(find . -name "pubspec.yaml" | head -n 1))
+          echo "Папка проекта: $PROJECT_DIR"
+          cd "$PROJECT_DIR"
+
+          # Автоматически добавляем недостающий импорт в map_card.dart
+          if [ -f "lib/map_card.dart" ]; then
+            if ! grep -q "package:flutter/foundation.dart" lib/map_card.dart; then
+              sed -i "1i import 'package:flutter/foundation.dart';" lib/map_card.dart
+            fi
+          fi
+
+          # Создаем папку android
+          flutter create --platforms=android .
+
+          # Запускаем скрипт настройки Android, если папка tools загружена
+          if [ -f "tools/patch_android.sh" ]; then
+            chmod +x tools/patch_android.sh
+            ./tools/patch_android.sh
+          fi
+
+          # Скачиваем зависимости
+          flutter pub get
+
+          # Собираем релизный APK
+          flutter build apk --release
+
+          # Копируем APK в корень для выгрузки
+          cp build/app/outputs/flutter-apk/app-release.apk $GITHUB_WORKSPACE/oduvanchik-release.apk
+
+      - name: Сохранить готовый APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: oduvanchik-apk
+          path: oduvanchik-release.apk
